@@ -74,7 +74,7 @@ class CircleTubeApp:
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("Körökből képzett cső")
+        self.root.title("Circle Tube Editor")
         self.root.geometry("1000x700")
         self.root.minsize(480, 360)
 
@@ -233,11 +233,11 @@ class CircleTubeApp:
             action = self._drag_target[0]
             movement_threshold = 1.5 if action == "resize" else 3
             if (
-                math.hypot(
-                    event.x - self._drag_start[0],
-                    event.y - self._drag_start[1],
-                )
-                < movement_threshold
+                    math.hypot(
+                        event.x - self._drag_start[0],
+                        event.y - self._drag_start[1],
+                    )
+                    < movement_threshold
             ):
                 return
             self._drag_moved = True
@@ -262,6 +262,7 @@ class CircleTubeApp:
                 world_x - self._drag_offset[0],
                 world_y - self._drag_offset[1],
             )
+        self.status.set(f"Jelenleg a {index}. kört mozgatod.")
         self._redraw()
 
     def _on_canvas_release(self, event: tk.Event) -> None:
