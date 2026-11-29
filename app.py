@@ -378,7 +378,13 @@ class CircleTubeApp:
                         outline=self.TUBE_COLOR,
                     )
                 except SkinningError as error:
-                    self.status.set(f"A skinning mode nem alkalmazható: {error}")
+                    if self._drag_target is not None and self._drag_target[0] == "move":
+                        _, index, _ = self._drag_target
+                        self.status.set(
+                            f"A skinning mode nem alkalmazható: {error}. Jelenleg a {index}. kört mozgatod."
+                        )
+                    else:
+                        self.status.set(f"A skinning mode nem alkalmazható: {error}")
                     rendered = False
             else:
                 samples = sample_disk_bezier(self.editor.circles)

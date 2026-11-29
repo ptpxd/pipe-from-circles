@@ -351,7 +351,7 @@ def _validate_simple_contour(points: Sequence[tuple[float, float]]) -> None:
                 points[other_index + 1],
             ):
                 raise SkinningError(
-                    "A bőrözési kontúr önmetsző; válassz más körkonfigurációt."
+                    "A skinning kontúr önmetsző; válassz más körkonfigurációt."
                 )
         active_edges.append(current)
 
