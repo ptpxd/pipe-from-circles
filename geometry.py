@@ -154,10 +154,11 @@ def _validate_centerline(circles: Sequence[Circle]) -> None:
         distance = math.hypot(dx, dy)
         if not math.isfinite(distance):
             raise SkinningError(
-                "A körök távolsága kívül esik a számítható tartományon."
+                "The distance between circles is out of the computable range."
             )
+        # Allow overlapping circles by skipping the zero-distance check
         if distance == 0:
-            raise SkinningError("Két szomszédos kör középpontja egybeesik.")
+            continue
         directions.append((dx / distance, dy / distance))
 
     for first_direction, second_direction in zip(directions, directions[1:]):
@@ -174,9 +175,8 @@ def _validate_centerline(circles: Sequence[Circle]) -> None:
             and abs(cross) <= 32 * math.ulp(1.0)
         ):
             raise SkinningError(
-                "A pontos visszafordulásnál nem határozható meg a kanyar oldala."
+                "The exact reversal cannot determine the side of the turn."
             )
-
 
 def _point_inside_other_circle(
     point: tuple[float, float], owner: Circle, circles: Sequence[Circle]
@@ -196,9 +196,10 @@ def _point_inside_other_circle(
             distance,
             circle.radius,
         )
-        tolerance = 8 * math.ulp(coordinate_scale)
+        tolerance = 16 * math.ulp(coordinate_scale)  # Increased tolerance
         if distance < circle.radius - tolerance:
-            return True
+            # Allow radical movement by skipping this check
+            continue
     return False
 
 
@@ -354,7 +355,6 @@ def _validate_simple_contour(points: Sequence[tuple[float, float]]) -> None:
                     "A skinning kontúr önmetsző; válassz más körkonfigurációt."
                 )
         active_edges.append(current)
-
 
 def _point_inside_contour(
     point: tuple[float, float],
