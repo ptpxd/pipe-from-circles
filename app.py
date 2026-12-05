@@ -428,11 +428,7 @@ class CircleTubeApp:
                 center_y - radius,
                 center_x + radius,
                 center_y + radius,
-                fill=(
-                    self.TUBE_COLOR
-                    if self.curve_mode.get() == self.SKINNING_MODE
-                    else ""
-                ),
+                fill="",
                 outline=self.CIRCLE_COLOR,
                 width=2,
             )
