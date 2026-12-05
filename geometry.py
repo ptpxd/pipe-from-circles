@@ -648,7 +648,7 @@ def sample_skinning(
         raise ValueError("At least two steps per segment are required.")
     segments = build_skinning_segments(circles)
     points = _sample_segments(segments, steps_per_segment)
-    return _enclose_circles(points, circles)
+    return points
 
 
 def evaluate_disk_bezier(circles: Sequence[Circle], t: float) -> Circle:
