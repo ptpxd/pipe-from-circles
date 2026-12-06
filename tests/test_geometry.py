@@ -153,6 +153,33 @@ class CircleSkinningTests(unittest.TestCase):
         self.assertEqual(contour[0], contour[-1])
         self.assert_contour_contains_circles(contour, circles)
 
+    def test_large_circle_joins_small_circle_without_a_sharp_corner(self):
+        circles = [
+            Circle(-200, 109.49115677297284, 68.09604577071663),
+            Circle(426, 231, 157),
+            Circle(138, 292, 54),
+        ]
+        for ordered_circles in (circles, list(reversed(circles))):
+            with self.subTest(reverse=ordered_circles != circles):
+                contour = sample_skinning(ordered_circles)
+                self.assert_contour_contains_circles(contour, circles)
+                turns = []
+                for index, point in enumerate(contour[:-1]):
+                    if math.dist(point, (302.49, 327.92)) > 50:
+                        continue
+                    previous = contour[index - 1] if index else contour[-2]
+                    following = contour[index + 1]
+                    incoming = (point[0] - previous[0], point[1] - previous[1])
+                    outgoing = (following[0] - point[0], following[1] - point[1])
+                    turns.append(
+                        abs(math.degrees(math.atan2(
+                            incoming[0] * outgoing[1] - incoming[1] * outgoing[0],
+                            incoming[0] * outgoing[0] + incoming[1] * outgoing[1],
+                        )))
+                    )
+                self.assertTrue(turns)
+                self.assertLess(max(turns), 10)
+
     def test_nearly_straight_and_extreme_uniform_scales_are_supported(self):
         nearly_straight = [
             Circle(0, 0, 1),

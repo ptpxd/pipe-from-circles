@@ -556,6 +556,143 @@ def _union_contour_with_circle(
     return cleaned
 
 
+def _smooth_concave_joins(
+    contour: Sequence[tuple[float, float]], circles: Sequence[Circle]
+) -> list[tuple[float, float]]:
+    points = list(contour[:-1])
+    origin = points[0]
+    area = sum(
+        (first[0] - origin[0]) * (second[1] - origin[1])
+        - (second[0] - origin[0]) * (first[1] - origin[1])
+        for first, second in zip(contour, contour[1:])
+    )
+    orientation = 1 if area > 0 else -1
+    corners = []
+    for index in range(1, len(points) - 1):
+        previous, point, following = points[index - 1 : index + 2]
+        incoming = (point[0] - previous[0], point[1] - previous[1])
+        outgoing = (following[0] - point[0], following[1] - point[1])
+        turn = math.atan2(
+            orientation * (incoming[0] * outgoing[1] - incoming[1] * outgoing[0]),
+            incoming[0] * outgoing[0] + incoming[1] * outgoing[1],
+        )
+        if turn < -math.pi / 12:
+            corners.append(index)
+
+    next_start = len(points)
+    for index in reversed(corners):
+        point = points[index]
+        closest_circle = min(
+            circles,
+            key=lambda circle: abs(
+                math.dist(point, (circle.center_x, circle.center_y))
+                - circle.radius
+            ),
+        )
+        blend_length = closest_circle.radius * 0.25
+        start = index
+        distance = 0.0
+        while start > 0 and distance < blend_length:
+            distance += math.dist(points[start], points[start - 1])
+            start -= 1
+        end = index
+        distance = 0.0
+        while end + 1 < next_start and distance < blend_length:
+            distance += math.dist(points[end], points[end + 1])
+            end += 1
+        if start == index or end == index:
+            continue
+
+        first, last = points[start], points[end]
+
+        def tangent_at(
+            position: tuple[float, float],
+            direction: tuple[float, float],
+        ) -> tuple[float, float]:
+            for circle in circles:
+                radial = (
+                    position[0] - circle.center_x,
+                    position[1] - circle.center_y,
+                )
+                if (
+                    abs(math.hypot(*radial) - circle.radius)
+                    <= circle.radius * 1e-10
+                ):
+                    tangent = (-radial[1], radial[0])
+                    if tangent[0] * direction[0] + tangent[1] * direction[1] < 0:
+                        tangent = (-tangent[0], -tangent[1])
+                    return tangent
+            return direction
+
+        if start == 0 or end + 1 >= len(points):
+            continue
+        incoming = tangent_at(
+            first,
+            (first[0] - points[start - 1][0], first[1] - points[start - 1][1]),
+        )
+        outgoing = tangent_at(
+            last,
+            (points[end + 1][0] - last[0], points[end + 1][1] - last[1]),
+        )
+        cross = incoming[0] * outgoing[1] - incoming[1] * outgoing[0]
+        if abs(cross) <= math.hypot(*incoming) * math.hypot(*outgoing) * 1e-12:
+            continue
+        delta = (last[0] - first[0], last[1] - first[1])
+        first_scale = (delta[0] * outgoing[1] - delta[1] * outgoing[0]) / cross
+        last_scale = -(delta[0] * incoming[1] - delta[1] * incoming[0]) / cross
+        if first_scale <= 0 or last_scale <= 0:
+            continue
+        control = (
+            first[0] + first_scale * incoming[0],
+            first[1] + first_scale * incoming[1],
+        )
+        curve = []
+        for step in range(1, 16):
+            t = step / 16
+            curve.append(
+                (
+                    (1 - t) ** 2 * first[0]
+                    + 2 * t * (1 - t) * control[0]
+                    + t ** 2 * last[0],
+                    (1 - t) ** 2 * first[1]
+                    + 2 * t * (1 - t) * control[1]
+                    + t ** 2 * last[1],
+                )
+            )
+        replacement = [first, *curve, last]
+        old_contour = points + [points[0]]
+        # Only round outward, without crossing the existing boundary or any circle.
+        if any(_point_inside_contour(p, old_contour) for p in curve):
+            continue
+        if any(
+            _distance_to_segment(
+                (circle.center_x, circle.center_y), first_point, last_point
+            ) < circle.radius - max(
+                circle.radius * 64 * math.ulp(1.0),
+                8 * math.ulp(max(
+                    abs(circle.center_x), abs(circle.center_y), circle.radius
+                )),
+            )
+            for first_point, last_point in zip(replacement, replacement[1:])
+            for circle in circles
+        ):
+            continue
+        unchanged_edges = list(zip(points[:start], points[1 : start + 1]))
+        unchanged_edges += list(zip(points[end:], points[end + 1 :]))
+        unchanged_edges.append((points[-1], points[0]))
+        if any(
+            _segments_intersect(a, b, c, d)
+            for a, b in zip(replacement, replacement[1:])
+            for c, d in unchanged_edges
+            if a != d and b != c
+        ):
+            continue
+        points[start + 1 : end] = curve
+        next_start = start
+
+    return points + [points[0]]
+
+
 def build_skinning_segments(
     circles: Sequence[Circle],
 ) -> list[HermiteSegment]:
@@ -709,7 +846,11 @@ def sample_skinning(
         raise ValueError("At least two steps per segment are required.")
     segments = build_skinning_segments(circles)
     points = _sample_segments(segments, steps_per_segment)
-    return _enclose_circles(points, circles)
+    contour = _enclose_circles(points, circles)
+    contour = _smooth_concave_joins(contour, circles)
+    _validate_simple_contour(contour)
+    _validate_circle_containment(contour, circles)
+    return contour
 
 
 def evaluate_disk_bezier(circles: Sequence[Circle], t: float) -> Circle:
