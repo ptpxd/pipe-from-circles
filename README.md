@@ -52,7 +52,8 @@ ismét, a középponttól eltérő helyre.
 A körök sorrendben Disk-Bézier vezérlőkorongként szerepelnek. Az első és az utolsó körhöz
 illeszkedik a görbe; a belső körök vezérlőadatok, ezért nem feltétlenül érinti őket a cső.
 Skinning módban a körök irányát követő Hermite-szakaszok és kerekített végzárások alkotják a
-kontúrt. Az éles, akár közel 170 fokos kanyarok, a közel egyenes szakaszok, az eltérő méretű
+kontúrt. Ahol a görbe egy bemeneti kör belsejébe vágna, a cső széle a kör külső ívét követi.
+Az éles, akár közel 170 fokos kanyarok, a közel egyenes szakaszok, az eltérő méretű
 körök, valamint a közeli vagy részben átfedő körök is működhetnek, ha egyszerű, a köröket
 körülvevő kontúr készíthető. A rendszer a teljes kontúrt ellenőrzi; ha egy konfiguráció
 egybeeső középpont, egymásba ágyazott kör, visszafordulás vagy önmetszés miatt nem kezelhető,

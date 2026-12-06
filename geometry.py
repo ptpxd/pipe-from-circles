@@ -439,60 +439,121 @@ def _enclose_circles(
     if len(points) < 3:
         raise SkinningError("A bőrözési kontúr nem alkot zárt tartományt.")
 
-    for _ in range(32):
-        adjusted = False
-        for index in range(len(points)):
-            next_index = (index + 1) % len(points)
-            for circle in circles:
-                start = points[index]
-                end = points[next_index]
-                center = (circle.center_x, circle.center_y)
-                coordinate_scale = max(
-                    abs(circle.center_x),
-                    abs(circle.center_y),
-                    circle.radius,
-                )
-                tolerance = max(
-                    circle.radius * 64 * math.ulp(1.0),
-                    8 * math.ulp(coordinate_scale),
-                )
-                if (
-                    max(start[0], end[0]) < center[0] - circle.radius - tolerance
-                    or min(start[0], end[0])
-                    > center[0] + circle.radius + tolerance
-                    or max(start[1], end[1])
-                    < center[1] - circle.radius - tolerance
-                    or min(start[1], end[1])
-                    > center[1] + circle.radius + tolerance
-                ):
-                    continue
-                distance = _distance_to_segment(center, start, end)
-                if distance >= circle.radius - tolerance:
-                    continue
-                if distance == 0:
-                    raise SkinningError(
-                        "A kontúr nem kerülhető biztonságosan a kör középpontja körül."
-                    )
+    for circle in circles:
+        points = _union_contour_with_circle(points, circle)
+    result = points + [points[0]]
+    _validate_simple_contour(result)
+    _validate_circle_containment(result, circles)
+    return result
 
-                factor = (circle.radius + tolerance) / distance
-                points[index] = (
-                    center[0] + (start[0] - center[0]) * factor,
-                    center[1] + (start[1] - center[1]) * factor,
-                )
-                points[next_index] = (
-                    center[0] + (end[0] - center[0]) * factor,
-                    center[1] + (end[1] - center[1]) * factor,
-                )
-                adjusted = True
-        if not adjusted:
-            result = points + [points[0]]
-            _validate_simple_contour(result)
-            _validate_circle_containment(result, circles)
-            return result
 
-    raise SkinningError(
-        "A bemeneti köröket nem lehet egyszerű skinning kontúrral körülvenni."
+def _union_contour_with_circle(
+    contour: Sequence[tuple[float, float]], circle: Circle
+) -> list[tuple[float, float]]:
+    center = (circle.center_x, circle.center_y)
+    tolerance = max(
+        circle.radius * 64 * math.ulp(1.0),
+        8 * math.ulp(max(abs(center[0]), abs(center[1]), circle.radius)),
     )
+    edges = []
+    for start, end in zip(contour, list(contour[1:]) + [contour[0]]):
+        dx = end[0] - start[0]
+        dy = end[1] - start[1]
+        length = math.hypot(dx, dy)
+        if length == 0:
+            continue
+        ux, uy = dx / length, dy / length
+        x, y = start[0] - center[0], start[1] - center[1]
+        projection = -(x * ux + y * uy)
+        perpendicular = x * uy - y * ux
+        cuts = [0.0, length]
+        if abs(perpendicular) < circle.radius:
+            half_chord = math.sqrt(
+                max(0.0, (circle.radius - abs(perpendicular))
+                    * (circle.radius + abs(perpendicular)))
+            )
+            for cut in (projection - half_chord, projection + half_chord):
+                if tolerance < cut < length - tolerance:
+                    cuts.append(cut)
+        cuts.sort()
+        for first, last in zip(cuts, cuts[1:]):
+            first_point = (
+                start
+                if first == 0
+                else (start[0] + ux * first, start[1] + uy * first)
+            )
+            last_point = (
+                end
+                if last == length
+                else (start[0] + ux * last, start[1] + uy * last)
+            )
+            middle = (first + last) / 2
+            inside = math.hypot(
+                x + ux * middle, y + uy * middle
+            ) < circle.radius - tolerance
+            edges.append((first_point, last_point, inside))
+
+    if not any(edge[2] for edge in edges):
+        return list(contour)
+    outside_index = next(
+        (index for index, edge in enumerate(edges) if not edge[2]), None
+    )
+    if outside_index is None:
+        raise SkinningError("A kör a teljes skinning kontúrt elfedi.")
+
+    area = sum(
+        (start[0] - center[0]) * (end[1] - center[1])
+        - (end[0] - center[0]) * (start[1] - center[1])
+        for start, end, _ in edges
+    )
+    direction = 1 if area > 0 else -1
+    ordered = edges[outside_index:] + edges[:outside_index]
+    points = [ordered[0][0]]
+    index = 0
+    while index < len(ordered):
+        start, end, inside = ordered[index]
+        if not inside:
+            points.append(end)
+            index += 1
+            continue
+        while index + 1 < len(ordered) and ordered[index + 1][2]:
+            index += 1
+            end = ordered[index][1]
+        start_angle = math.atan2(start[1] - center[1], start[0] - center[0])
+        end_angle = math.atan2(end[1] - center[1], end[0] - center[0])
+        sweep = direction * (
+            (direction * (end_angle - start_angle)) % (2 * math.pi)
+        )
+        count = max(1, math.ceil(abs(sweep) / (math.pi / 32)))
+        step = sweep / count
+        # Tangent intersections keep the polygon outside the circle between samples.
+        for arc_index in range(count):
+            angle = start_angle + (arc_index + 0.5) * step
+            tangent_radius = (circle.radius + tolerance) / math.cos(step / 2)
+            points.append(
+                (
+                    center[0] + tangent_radius * math.cos(angle),
+                    center[1] + tangent_radius * math.sin(angle),
+                )
+            )
+            if arc_index == count - 1:
+                points.append(end)
+            else:
+                angle = start_angle + (arc_index + 1) * step
+                points.append(
+                    (
+                        center[0] + (circle.radius + tolerance) * math.cos(angle),
+                        center[1] + (circle.radius + tolerance) * math.sin(angle),
+                    )
+                )
+        index += 1
+    cleaned = []
+    for point in points:
+        if not cleaned or math.dist(point, cleaned[-1]) > tolerance * 8:
+            cleaned.append(point)
+    if len(cleaned) > 1 and math.dist(cleaned[-1], cleaned[0]) <= tolerance * 8:
+        cleaned.pop()
+    return cleaned
 
 
 def build_skinning_segments(
@@ -648,7 +709,7 @@ def sample_skinning(
         raise ValueError("At least two steps per segment are required.")
     segments = build_skinning_segments(circles)
     points = _sample_segments(segments, steps_per_segment)
-    return points
+    return _enclose_circles(points, circles)
 
 
 def evaluate_disk_bezier(circles: Sequence[Circle], t: float) -> Circle:

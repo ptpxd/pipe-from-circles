@@ -106,6 +106,53 @@ class CircleSkinningTests(unittest.TestCase):
                 self.assert_contour_contains_circles(contour, circles)
                 self.assertEqual(circles, original_circles)
 
+    def test_large_middle_circle_is_followed_on_both_exposed_sides(self):
+        circles = [
+            Circle(375, 360, 39),
+            Circle(385, 244, 91),
+            Circle(390, 141, 52),
+            Circle(451, 67, 57),
+        ]
+        middle = circles[1]
+
+        for ordered_circles in (circles, list(reversed(circles))):
+            for steps in (16, 32):
+                contour = sample_skinning(ordered_circles, steps)
+                self.assert_contour_contains_circles(contour, circles)
+                for y in (210, 230, 244, 260, 280, 300):
+                    with self.subTest(
+                        reverse=ordered_circles != circles, steps=steps, y=y
+                    ):
+                        crossings = sorted(
+                            start[0] + (y - start[1]) * (end[0] - start[0])
+                            / (end[1] - start[1])
+                            for start, end in zip(contour, contour[1:])
+                            if (start[1] > y) != (end[1] > y)
+                        )
+                        offset = math.sqrt(
+                            middle.radius ** 2 - (y - middle.center_y) ** 2
+                        )
+                        self.assertEqual(len(crossings), 2)
+                        self.assertAlmostEqual(
+                            crossings[0], middle.center_x - offset, delta=1
+                        )
+                        self.assertAlmostEqual(
+                            crossings[1], middle.center_x + offset, delta=1
+                        )
+
+    def test_rounding_at_circle_contacts_does_not_create_self_intersections(self):
+        circles = [
+            Circle(0, -4.383682847380036, 7.566196839555634),
+            Circle(20, -2.649021481514442, 4.67247991043919),
+            Circle(40, 1.9312401574619464, 4.289186690314207),
+            Circle(60, -0.2786809499728733, 4.307006080205159),
+        ]
+
+        contour = sample_skinning(circles)
+
+        self.assertEqual(contour[0], contour[-1])
+        self.assert_contour_contains_circles(contour, circles)
+
     def test_nearly_straight_and_extreme_uniform_scales_are_supported(self):
         nearly_straight = [
             Circle(0, 0, 1),
